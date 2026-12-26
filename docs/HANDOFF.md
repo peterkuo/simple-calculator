@@ -25,7 +25,17 @@
 - `node C:\projects\webApp\webapp-kit\tools\stability-smoke.mjs simple-calculator`
 
 ## GitHub 與清單狀態
-- 待建倉發布與投遞更新（本輪完成後會同步更新此節）。
+- 儲存庫：`https://github.com/peterkuo/simple-calculator`（public，`main` 分支根目錄啟用 GitHub Pages）。
+- 正式網址：`https://peterkuo.github.io/simple-calculator/`（GitHub Pages API `status: "built"`、deployment `8855004744` `state: "success"`；本機網路連 `github.io` 逾時故待外部網路實機確認 HTTP 200）。
+- 公開目錄投遞箱：`directory-queue.mjs` 已登記待處理（`simple-calculator`、`v001`），待 `webApps` 窗口 `flush` 合併上線。
+- Local 測試清單：`@catalog` 鎖於本輪結案時由背景儀表板刷新持有中（待其釋放後補跑 `catalog.mjs --add simple-calculator` 與 `--refresh`）。
+
+## 已測項目與結果
+- `node --test tools/verify.mjs`：19/19 全過（含 18 語系、離線單檔一致性、GoatCounter 隱私隔離、計算機精確有理數、紙帶與毀損儲存復原）。
+- `node tools/state-test.mjs`：300 次隨機狀態轉移、不變量與 JSON 往返驗證通過。
+- `node ../webapp-kit/tools/stability-lint.mjs simple-calculator --strict`：0 error、0 warn。
+- `node ../webapp-kit/tools/stability-smoke.mjs simple-calculator`：5/5 gates 通過。
+- 無頭 Edge `390×844` 實互動與 `file://offline.html` 檢查：完成 `120 + 85 + 60 = 265`、雙重確認 AC + 復原清除、報數切換、`de` / `ar` RTL 零水平溢位、最小觸控尺寸 `64×86px`、零 console/page 錯誤。
 
 ## 已知限制與下一步
 - 本機 OAuth 憑證僅具 `repo` 權限、未含 `workflow` scope，為使 `main` 順利推送，首版提交未包含 `.github/workflows/verify.yml`（所有驗證已於本機通過 `verify.mjs`、`state-test.mjs`、`stability-lint.mjs`、`stability-smoke.mjs`；日後若補上 `workflow` scope 可從 `webapp-kit/template` 補回 CI）。
