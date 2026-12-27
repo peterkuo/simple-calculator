@@ -40,3 +40,5 @@
 ## 已知限制與下一步
 - 本機 OAuth 憑證僅具 `repo` 權限、未含 `workflow` scope，為使 `main` 順利推送，首版提交未包含 `.github/workflows/verify.yml`（所有驗證已於本機通過 `verify.mjs`、`state-test.mjs`、`stability-lint.mjs`、`stability-smoke.mjs`；日後若補上 `workflow` scope 可從 `webapp-kit/template` 補回 CI）。
 - 目前為 `Beta` 試作版，日後轉正（移除 `Beta` 標記）前須依 `PERSONA-QA.md` 進行 5 角色黑盒假人驗貨並補齊實機測試（iOS Safari / Android Chrome 主畫面安裝與 Web Speech 語音實測）。
+
+- 2026-12-27 (v002): 依 R105/R154 補齊 `[hidden] { display: none !important; }` / `#toast:not(:popover-open):not(.show)` 防護，`stability-lint` 0 錯誤與 `stability-smoke` 8/8 通過。

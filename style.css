@@ -28,6 +28,7 @@
   :root { --top-gap: 10px; }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body, h2, h3, p { margin: 0; }
 body {
   min-height: 100vh;
