@@ -56,7 +56,11 @@ function ratToString(rat, maxDecimals = 8) {
 
   const scale = 10n ** BigInt(places);
   const scaled = (num * scale + den / 2n) / den;
-  if (scaled === 0n) return '0';
+  if (scaled === 0n) {
+    // No scientific notation on this keypad. Extend a tiny nonzero
+    // decimal through its first significant digits, never print it as 0.
+    return ratToString(rat, String(den).length - String(num).length + 4);
+  }
 
   const intPart = scaled / scale;
   let fracPart = places > 0 ? String(scaled % scale).padStart(places, '0').replace(/0+$/, '') : '';
@@ -77,7 +81,18 @@ function formatDisplayNumber(raw) {
   return (neg ? '-' : '') + grouped + frac;
 }
 
-function evaluateTokens(tokens) {
+// A rounded display token must never replace the exact first operand.
+function parseCarry(carry) {
+  if (!carry || typeof carry.num !== 'string' || typeof carry.den !== 'string' ||
+      !/^-?\d{1,4096}$/.test(carry.num) || !/^[1-9]\d{0,4095}$/.test(carry.den)) return null;
+  return makeRat(BigInt(carry.num), BigInt(carry.den));
+}
+
+function displayValue(value, carry) {
+  return (carry ? '≈' : '') + formatDisplayNumber(value);
+}
+
+function evaluateTokens(tokens, carry = null) {
   if (!Array.isArray(tokens) || !tokens.length) return { ok: true, value: '0' };
   const list = tokens.slice();
   if (OPS[list[list.length - 1]]) list.pop();
@@ -88,7 +103,7 @@ function evaluateTokens(tokens) {
   for (let i = 0; i < list.length; i++) {
     const item = list[i];
     if (i % 2 === 0) {
-      const r = parseDecimalToRat(item);
+      const r = i === 0 && carry ? parseCarry(carry) : parseDecimalToRat(item);
       if (!r) return { ok: false, error: 'invalid' };
       values.push(r);
     } else {
@@ -124,18 +139,24 @@ function evaluateTokens(tokens) {
       ? makeRat(total.num * rhs.den + rhs.num * total.den, total.den * rhs.den)
       : makeRat(total.num * rhs.den - rhs.num * total.den, total.den * rhs.den);
   }
-  return { ok: true, value: ratToString(total) };
+  const value = ratToString(total);
+  const rounded = parseDecimalToRat(value);
+  const exact = total.num === rounded.num && total.den === rounded.den;
+  const remainder = exact ? null : { num: String(total.num), den: String(total.den) };
+  return { ok: true, value, carry: remainder };
 }
 
-function formatExpression(tokens) {
-  return tokens.map(tok => (OPS[tok] ? OPS[tok] : formatDisplayNumber(tok))).join(' ');
+function formatExpression(tokens, carry = null) {
+  return tokens.map((tok, i) => OPS[tok] || displayValue(tok, i === 0 && carry)).join(' ');
 }
 
 function createInitialState() {
   return {
     schemaVersion: SCHEMA_VERSION,
     tokens: ['0'],
+    carry: null,
     justEvaluated: false,
+    showEquation: false,
     error: null,
     tape: []
   };
@@ -151,19 +172,25 @@ function restoreState(raw) {
     const data = JSON.parse(raw);
     if (!data || typeof data !== 'object' || Array.isArray(data)) return createInitialState();
     if (data.schemaVersion !== undefined && data.schemaVersion !== SCHEMA_VERSION) return createInitialState();
-    const tokens = Array.isArray(data.tokens) && data.tokens.length
-      ? data.tokens.filter((t, i) => typeof t === 'string' && (i % 2 === 0 ? /^-?\d+(?:\.\d*)?$/.test(t) : Boolean(OPS[t])))
-      : ['0'];
-    const validTokens = tokens.length ? tokens : ['0'];
+    const valid = Array.isArray(data.tokens) && data.tokens.length &&
+      data.tokens.every((t,i) => typeof t === 'string' && (i % 2 === 0
+        ? t.length <= 8192 && /^-?\d+(?:\.\d*)?$/.test(t) : Object.hasOwn(OPS,t)));
+    const validTokens = valid ? data.tokens : ['0'];
+    const exact = valid ? parseCarry(data.carry) : null;
+    const carry = exact && ratToString(exact) === validTokens[0]
+      ? { num: String(exact.num), den: String(exact.den) } : null;
     const tape = Array.isArray(data.tape)
       ? data.tape
-          .filter(row => row && typeof row.expr === 'string' && typeof row.result === 'string' && row.expr.length <= 240 && row.result.length <= 40)
+          .filter(row => row && typeof row.expr === 'string' && typeof row.result === 'string' && row.expr.length <= 16384 && row.result.length <= 8192)
           .slice(-MAX_TAPE)
       : [];
     return {
       schemaVersion: SCHEMA_VERSION,
       tokens: validTokens,
+      carry,
       justEvaluated: Boolean(data.justEvaluated) && validTokens.length === 1,
+      showEquation: data.showEquation === true && Boolean(data.justEvaluated) && validTokens.length === 1 &&
+        tape.length > 0 && tape.at(-1).result === displayValue(validTokens[0], carry),
       error: null,
       tape
     };
@@ -180,7 +207,9 @@ function stepCalculator(state, action) {
   const next = {
     schemaVersion: SCHEMA_VERSION,
     tokens: state.tokens.slice(),
+    carry: state.carry || null,
     justEvaluated: state.justEvaluated,
+    showEquation: false,
     error: null,
     tape: state.tape.slice()
   };
@@ -190,6 +219,7 @@ function stepCalculator(state, action) {
     if (!/^\d$/.test(d)) return state;
     if (next.justEvaluated || state.error) {
       next.tokens = [d];
+      next.carry = null;
       next.justEvaluated = false;
       return next;
     }
@@ -209,6 +239,7 @@ function stepCalculator(state, action) {
   if (action.type === 'dot') {
     if (next.justEvaluated || state.error) {
       next.tokens = ['0.'];
+      next.carry = null;
       next.justEvaluated = false;
       return next;
     }
@@ -240,6 +271,7 @@ function stepCalculator(state, action) {
   if (action.type === 'backspace') {
     if (state.error) {
       next.tokens = ['0'];
+      next.carry = null;
       next.justEvaluated = false;
       return next;
     }
@@ -247,6 +279,7 @@ function stepCalculator(state, action) {
     const last = next.tokens[next.tokens.length - 1];
     if (OPS[last]) {
       next.tokens.pop();
+      if (next.tokens.length === 1 && next.carry) next.justEvaluated = true;
       return next;
     }
     if (last.length > 1) {
@@ -271,19 +304,21 @@ function stepCalculator(state, action) {
     if (OPS[cleanTokens[cleanTokens.length - 1]]) cleanTokens.pop();
     if (!cleanTokens.length) return state;
     cleanTokens[cleanTokens.length - 1] = normalizeTrailingDot(cleanTokens[cleanTokens.length - 1]);
-    const res = evaluateTokens(cleanTokens);
+    const res = evaluateTokens(cleanTokens, next.carry);
     if (!res.ok) {
       next.error = res.error;
       next.justEvaluated = false;
       return next;
     }
-    const exprText = formatExpression(cleanTokens);
-    const resText = formatDisplayNumber(res.value);
+    const exprText = formatExpression(cleanTokens, next.carry);
+    const resText = displayValue(res.value, res.carry);
     if (cleanTokens.length >= 3) {
       next.tape.push({ expr: exprText, result: resText });
+      next.showEquation = true;
       if (next.tape.length > MAX_TAPE) next.tape = next.tape.slice(-MAX_TAPE);
     }
     next.tokens = [res.value];
+    next.carry = res.carry;
     next.justEvaluated = true;
     return next;
   }
@@ -293,6 +328,26 @@ function stepCalculator(state, action) {
   }
 
   return state;
+}
+
+// Legacy tapes have no IDs. Preserve repeated, equal-priced entries by position.
+function identifyTape(rows) {
+  return rows.map((row, index) => row.id && typeof row.id === 'string' ? row :
+    { ...row, id: 'legacy-' + index });
+}
+
+function mergeTape(base, changes, current) {
+  const kept = new Set(changes.map(row => row.id));
+  const known = new Set(base.map(row => row.id));
+  const visible = current.filter(row => !known.has(row.id) || kept.has(row.id));
+  const present = new Set(visible.map(row => row.id));
+  for (const row of changes) {
+    if (!known.has(row.id) && !present.has(row.id)) {
+      visible.push(row);
+      present.add(row.id);
+    }
+  }
+  return visible.slice(-MAX_TAPE);
 }
 
 if (typeof module !== 'undefined') {
@@ -308,6 +363,8 @@ if (typeof module !== 'undefined') {
     createInitialState,
     isInitialTokens,
     restoreState,
+    mergeTape,
+    identifyTape,
     stepCalculator
   };
 }
@@ -366,7 +423,20 @@ if (typeof document !== 'undefined') {
 
   try { choice ||= matchLanguage(localStorage.getItem(langStorageKey)); } catch {}
   try { calcState = restoreState(localStorage.getItem(stateStorageKey)); } catch {}
+  calcState.tape = identifyTape(calcState.tape);
+  let tapeBase = calcState.tape;
+  let queued = false;
+  let lastCommit = null;
   try { voiceEnabled = localStorage.getItem(voiceStorageKey) === '1'; } catch {}
+
+  function hideToast() {
+    clearTimeout(toastTimer);
+    if (!toast) return;
+    toast.classList.remove('show');
+    if (typeof toast.hidePopover === 'function') {
+      try { if (toast.matches(':popover-open')) toast.hidePopover(); } catch {}
+    }
+  }
 
   function showToast(message, durationMs = 2400) {
     if (!toast) return;
@@ -377,12 +447,7 @@ if (typeof document !== 'undefined') {
       try { toast.showPopover(); } catch {}
     }
     toast.classList.add('show');
-    toastTimer = setTimeout(() => {
-      toast.classList.remove('show');
-      if (typeof toast.hidePopover === 'function') {
-        try { if (toast.matches(':popover-open')) toast.hidePopover(); } catch {}
-      }
-    }, durationMs);
+    toastTimer = setTimeout(hideToast, durationMs);
   }
 
   function clearShareStatus() {
@@ -461,9 +526,56 @@ if (typeof document !== 'undefined') {
     } catch {}
   }
 
-  function saveState() {
-    try { localStorage.setItem(stateStorageKey, JSON.stringify(calcState)); } catch {}
+  function syncTape(tape) {
+    if (calcState.showEquation && calcState.tape.at(-1)?.id !== tape.at(-1)?.id) {
+      calcState.showEquation = false;
+    }
+    calcState.tape = tape;
+    tapeBase = tape;
   }
+
+  function commitState() {
+    queued = false;
+    const warning = el('saveWarning');
+    try {
+      const raw = localStorage.getItem(stateStorageKey);
+      const current = identifyTape(restoreState(raw).tape);
+      const base = tapeBase;
+      const edited = calcState.tape;
+      const tape = mergeTape(base, edited, current);
+      const changed = tape.length !== edited.length || tape.some((row, i) => row.id !== edited[i].id);
+      const parent = raw ? readRevision(raw) : '';
+      const revision = newId();
+      const showEquation = calcState.showEquation && tape.at(-1)?.id === edited.at(-1)?.id;
+      localStorage.setItem(stateStorageKey, JSON.stringify({ ...calcState, tape, showEquation, parent, revision }));
+      lastCommit = { parent, revision, base, edited };
+      syncTape(tape);
+      if (changed) renderCalculator();
+      warning.hidden = true;
+    } catch {
+      warning.hidden = false;
+    }
+  }
+
+  function newId() {
+    return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  }
+
+  function readRevision(raw) {
+    try { return JSON.parse(raw)?.revision || ''; } catch { return ''; }
+  }
+
+  function saveState() {
+    for (const row of calcState.tape) if (!row.id) row.id = newId();
+    if (queued) return;
+    queued = true;
+    if (!navigator.locks?.request) return commitState();
+    navigator.locks.request(stateStorageKey, () => {
+      if (queued) commitState();
+    }).catch(() => { if (queued) commitState(); });
+  }
+
+  window.addEventListener('pagehide', () => { if (queued) commitState(); });
 
   function cancelAcConfirm() {
     if (!acConfirming) return;
@@ -490,6 +602,7 @@ if (typeof document !== 'undefined') {
   }
 
   function renderCalculator() {
+    hideToast();
     const t = tNow();
     // Render paper tape
     const existingItems = tapeList.querySelectorAll('.tape-item');
@@ -500,7 +613,7 @@ if (typeof document !== 'undefined') {
       div.className = 'tape-item';
       const exprSpan = document.createElement('span');
       exprSpan.className = 'tape-expr';
-      exprSpan.textContent = row.expr + ' =';
+      exprSpan.textContent = row.expr + (row.result.startsWith('≈') ? '' : ' =');
       const resStrong = document.createElement('strong');
       resStrong.className = 'tape-res';
       resStrong.textContent = row.result;
@@ -511,7 +624,7 @@ if (typeof document !== 'undefined') {
 
     // Render active expression and readout
     if (calcState.error) {
-      exprLine.textContent = formatExpression(calcState.tokens);
+      exprLine.textContent = formatExpression(calcState.tokens, calcState.carry);
       subtotalBadge.hidden = true;
       valueOut.classList.add('is-error');
       valueOut.textContent = t[calcState.error] || t.divideByZero;
@@ -520,42 +633,44 @@ if (typeof document !== 'undefined') {
       const tokens = calcState.tokens;
       const last = tokens[tokens.length - 1];
       if (calcState.justEvaluated) {
-        const latest = calcState.tape[calcState.tape.length - 1];
-        exprLine.textContent = latest ? `${latest.expr} =` : '';
+        const latest = calcState.showEquation && calcState.tape.at(-1);
+        exprLine.textContent = latest ? latest.expr + (latest.result.startsWith('≈') ? '' : ' =') : '';
         subtotalBadge.hidden = true;
-        valueOut.textContent = formatDisplayNumber(tokens[0]);
+        valueOut.textContent = displayValue(tokens[0], calcState.carry);
       } else if (tokens.length === 1) {
         exprLine.textContent = '';
         subtotalBadge.hidden = true;
-        valueOut.textContent = formatDisplayNumber(tokens[0]);
+        valueOut.textContent = displayValue(tokens[0], calcState.carry);
       } else {
-        exprLine.textContent = formatExpression(tokens);
+        exprLine.textContent = formatExpression(tokens, calcState.carry);
         exprLine.scrollLeft = exprLine.scrollWidth;
         if (OPS[last]) {
-          const preview = evaluateTokens(tokens);
+          const preview = evaluateTokens(tokens, calcState.carry);
           subtotalBadge.hidden = true;
-          valueOut.textContent = preview.ok ? formatDisplayNumber(preview.value) : (t[preview.error] || t.divideByZero);
+          valueOut.textContent = preview.ok ? displayValue(preview.value, preview.carry) : (t[preview.error] || t.divideByZero);
         } else {
           valueOut.textContent = formatDisplayNumber(last);
-          const preview = evaluateTokens(tokens);
+          const preview = evaluateTokens(tokens, calcState.carry);
           if (preview.ok) {
             subtotalBadge.hidden = false;
-            subtotalBadge.textContent = `${t.subtotalPrefix} ${formatDisplayNumber(preview.value)}`;
+            subtotalBadge.textContent = `${t.subtotalPrefix} ${displayValue(preview.value, preview.carry)}`;
           } else {
             subtotalBadge.hidden = true;
           }
         }
       }
     }
+    valueOut.classList.toggle('long-number', valueOut.textContent.length >= 10 && !calcState.error);
     valueOut.scrollLeft = valueOut.scrollWidth;
     renderControls();
   }
 
   function applyAction(action, speechText) {
     cancelAcConfirm();
-    if (action.type !== 'clearAll') undoSnapshot = null;
     const next = stepCalculator(calcState, action);
     if (next === calcState) return;
+    if (undoSnapshot && isInitialTokens(next.tokens) && !next.error && !next.tape.length) return;
+    if (action.type !== 'clearAll') undoSnapshot = null;
     calcState = next;
     saveState();
     renderCalculator();
@@ -630,6 +745,24 @@ if (typeof document !== 'undefined') {
           return;
         } catch {}
       }
+      const area = document.createElement('textarea');
+      area.value = url;
+      area.readOnly = true;
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      dialog.append(area);
+      try {
+        area.select();
+        if (document.execCommand('copy')) {
+          showShareToast(t.shareCopied);
+          return;
+        }
+      } catch {
+        // A browser may disallow both clipboard APIs on local files.
+      } finally {
+        area.remove();
+        shareButton.focus();
+      }
       showShareManual(t.shareManual + ' ' + url);
     };
   }
@@ -666,9 +799,9 @@ if (typeof document !== 'undefined') {
   el('equals').onclick = () => {
     const t = tNow();
     cancelAcConfirm();
-    undoSnapshot = null;
     const next = stepCalculator(calcState, { type: 'equals' });
     if (next === calcState) return;
+    undoSnapshot = null;
     calcState = next;
     saveState();
     renderCalculator();
@@ -695,7 +828,9 @@ if (typeof document !== 'undefined') {
     undoSnapshot = {
       schemaVersion: SCHEMA_VERSION,
       tokens: calcState.tokens.slice(),
+      carry: calcState.carry,
       justEvaluated: calcState.justEvaluated,
+      showEquation: calcState.showEquation,
       error: calcState.error,
       tape: calcState.tape.slice()
     };
@@ -710,7 +845,15 @@ if (typeof document !== 'undefined') {
     if (!undoSnapshot) return;
     const t = tNow();
     cancelAcConfirm();
-    calcState = undoSnapshot;
+    // Undo only restores the cleared rows. Entries added by another tab
+    // after AC belong after them and must not be treated as deletions.
+    const restored = new Set(undoSnapshot.tape.map(row => row.id));
+    const newer = calcState.tape.filter(row => !restored.has(row.id));
+    calcState = {
+      ...undoSnapshot,
+      tape: [...undoSnapshot.tape, ...newer].slice(-MAX_TAPE),
+      showEquation: undoSnapshot.showEquation && !newer.length
+    };
     undoSnapshot = null;
     saveState();
     renderCalculator();
@@ -718,8 +861,12 @@ if (typeof document !== 'undefined') {
     speak(t.speechRestored);
   };
 
+  let focusNavigation = false;
+  window.addEventListener('pointerdown', () => { focusNavigation = false; });
   window.addEventListener('keydown', event => {
+    if (event.key === 'Tab') focusNavigation = true;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (/^[0-9.+*\/-]$/.test(event.key) || event.key === 'Backspace') focusNavigation = false;
     if (event.key === '?' && !event.repeat && !/^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName || '')) {
       event.preventDefault();
       if (dialog.open) dialog.close();
@@ -741,18 +888,41 @@ if (typeof document !== 'undefined') {
       event.preventDefault();
       applyAction({ type: 'backspace' }, tNow().speechBack);
     } else if (event.key === 'Enter' || event.key === '=') {
-      if (event.target?.tagName === 'BUTTON') return;
+      if (event.key === 'Enter' && focusNavigation && event.target?.tagName === 'BUTTON') return;
       event.preventDefault();
-      el('equals').click();
+      if (!event.repeat) el('equals').click();
     } else if (event.key === 'Escape') {
       cancelAcConfirm();
     }
   });
 
   window.addEventListener('storage', event => {
-    if (event.key !== stateStorageKey) return;
-    calcState = restoreState(event.newValue);
-    undoSnapshot = null;
+    if (event.key !== stateStorageKey && event.key !== null) return;
+    // The keypad and an unfinished calculation belong to this tab. Only
+    // committed tape entries are shared. A remote update must not type keys.
+    if (queued || !el('saveWarning').hidden) return;
+    let raw;
+    try { raw = localStorage.getItem(stateStorageKey); } catch { return; }
+    if (event.newValue !== raw) return;
+    const tape = identifyTape(restoreState(raw).tape);
+    const own = lastCommit;
+    lastCommit = null;
+    if (raw && own && readRevision(raw) !== own.revision) {
+      let parent;
+      try { parent = JSON.parse(raw)?.parent; } catch { return; }
+      if (parent === own.parent) {
+        const combined = mergeTape(own.base, own.edited, tape);
+        if (JSON.stringify(combined) !== JSON.stringify(tape)) {
+          syncTape(combined);
+          tapeBase = tape;
+          saveState();
+          renderCalculator();
+          return;
+        }
+      }
+    }
+    if (tape.length === tapeBase.length && tape.every((row, i) => row.id === tapeBase[i].id)) return;
+    syncTape(tape);
     cancelAcConfirm();
     renderCalculator();
   });

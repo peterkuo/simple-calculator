@@ -1209,6 +1209,28 @@ const messages = {
   }
 };
 
+const saveWarnings = {
+  "en": "Paper tape not saved",
+  "zh-TW": "紙帶未儲存，關閉後會遺失",
+  "zh-CN": "纸带未保存，关闭后会丢失",
+  "ja": "履歴を保存できません",
+  "ko": "기록을 저장하지 못했습니다",
+  "es": "Historial sin guardar",
+  "pt": "Histórico não salvo",
+  "fr": "Historique non enregistré",
+  "de": "Verlauf nicht gespeichert",
+  "it": "Cronologia non salvata",
+  "ru": "История не сохранена",
+  "tr": "Geçmiş kaydedilmedi",
+  "ar": "لم يتم حفظ سجل الحسابات",
+  "hi": "इतिहास सहेजा नहीं गया",
+  "bn": "ইতিহাস সংরক্ষিত হয়নি",
+  "id": "Riwayat belum disimpan",
+  "vi": "Chưa lưu lịch sử",
+  "th": "ไม่ได้บันทึกประวัติ"
+};
+for (const [code,message] of Object.entries(saveWarnings)) messages[code].saveWarning = message;
+
 function matchLanguage(tag) {
   if (!tag) return;
   const [base, ...parts] = tag.toLowerCase().replaceAll('_', '-').split('-');

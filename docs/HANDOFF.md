@@ -1,5 +1,12 @@
 # simple-calculator 接手紀錄
 
+## 2026-12-28 · v003 · Beta 本機修繕
+
+- [核心任務及能力](../tools/test-profile.json)。保留 v002 歷史、雙擊 AC、預設靜音與無科學記號。續算使用精確分數，近似讀數標示 ≈，極小非零量延伸小數。混用滑鼠與鍵盤時 Enter 計算，Tab 導覽則維持原按鈕操作。
+- 同一來源的分頁只同步已完成的紙帶，不把另一頁未完成的按鍵接入算式。相同金額可有多筆，最多 60 筆。重開載入最後一次成功儲存的算式。跨頁同時輸入的未完成草稿不提供分頁歷史。AC 復原保留清空後的他頁新增，配額不足時提示尚未保存。
+- 指令為 `node tools/prepare-preview.mjs`、`node --test tools/verify.mjs tools/regression.test.mjs`、`node tools/state-test.mjs`、`node ../webapp-kit/tools/test-profile.mjs . --require-confirmed`、`node tools/preview.mjs`。26 項、隨機 300 次、嚴格 lint 與八關煙霧通過。Chrome 桌機及手機模擬各十輪並行、反序、復原、空操作、額度、重載與中文空白路徑單檔。18 組視窗核對輸入及續算，報數 18 組仍待語音包、音量、真實環境實聽。保留 Beta，尚待同版獨立驗收，未發布。
+- 領域來源為本案定案。simple-stopwatch 僅參考高齡操作防誤觸，計算與紙帶邏輯沒有共用相依。無登錄反向待辦。歷史 v001 評審不代表本版驗收。
+
 ## 目標與使用情境
 - **目標**：高齡長輩買菜／對帳專用的紙帶大字計算機（`v001 · Beta`），延續 `simple-stopwatch` 的零誤觸防呆哲學與 `TASTE.md` 無印良品日用品美學。
 - **適用裝置**：全裝置（優先驗收手機直向 `390×844` 單手握持與大字可讀性；桌面與橫向採左紙帶／右鍵盤並排不溢位）。

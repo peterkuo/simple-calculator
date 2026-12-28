@@ -8,6 +8,8 @@ An extra-large, zero-clutter grocery paper-tape calculator designed for older ad
 
 - **Focused keypad**: Large monospace `0–9`, `.`, `+ − × ÷`, `=`, and a prominent **Back** button — no scientific keys, memory registers, or nested modes.
 - **Scrollable paper tape**: Every completed calculation (`120 + 85 + 60 = 265`) stays visible on the tape above so you can verify items immediately if interrupted.
+- The last 60 completed entries are shared across tabs. Each open tab keeps its own keypad input. Reopening the calculator loads the last saved calculation. If saving fails, a warning remains until the next successful save.
+- **Continued arithmetic** uses the exact fraction. An ≈ mark identifies a rounded result. Very small values show extra decimal places so a nonzero amount stays visible.
 - **Double-confirm AC with Undo**: **AC** is positioned away from the number pad, requires two taps to clear active work, and provides an immediate **Undo clear** recovery button.
 - **Optional voice readout**: Toggle spoken digits, operators, and totals via Web Speech Synthesis (muted by default; degrades silently if unsupported).
 - **100% local & offline**: No accounts, no tracking of calculations, no runtime CDNs, and works offline or from a single downloaded `offline.html` file.
